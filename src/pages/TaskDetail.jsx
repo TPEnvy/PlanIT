@@ -32,6 +32,7 @@ import {
 } from "../utils/notifications";
 import { inferAutoTrackedActualMinutes } from "../utils/taskHelpers";
 
+// Safely converts timestamps, ISO strings, and dates into a Date object.
 function safeDate(value) {
   if (!value) return null;
   try {
@@ -43,11 +44,13 @@ function safeDate(value) {
   }
 }
 
+// Formats a timestamp for display in the task detail screen.
 function formatDateTime(value) {
   if (!value) return "N/A";
   return value.toLocaleString();
 }
 
+// Formats a minute count into a compact duration label.
 function formatDuration(minutes) {
   if (minutes == null || Number.isNaN(Number(minutes))) return "N/A";
   const numericMinutes = Number(minutes);
@@ -69,11 +72,19 @@ function formatDuration(minutes) {
   return `${days.toFixed(days % 1 === 0 ? 0 : 1)} day(s)`;
 }
 
+// Formats a numeric value as a percentage label.
 function formatPercent(value) {
   if (value == null || Number.isNaN(Number(value))) return "N/A";
   return `${(Number(value) * 100).toFixed(0)}%`;
 }
 
+// Formats model and priority scores for the UI.
+function formatScore(value, digits = 4) {
+  if (value == null || Number.isNaN(Number(value))) return "N/A";
+  return Number(value).toFixed(digits);
+}
+
+// Renders one label-value pair in compact detail panels.
 function LabelValue({ label, value }) {
   return (
     <p>
@@ -82,6 +93,7 @@ function LabelValue({ label, value }) {
   );
 }
 
+// whether actual time was under, equal to, or over the estimate.
 function describeOverrunRatio(value) {
   if (value == null || Number.isNaN(Number(value))) return "N/A";
 
@@ -91,6 +103,171 @@ function describeOverrunRatio(value) {
   return "Overrun";
 }
 
+// Maps a risk level to simple colors that are easier to scan than raw scores.
+function getRiskToneClasses(tone) {
+  if (tone === "red") return "border-red-200 bg-red-50 text-red-700";
+  if (tone === "amber") return "border-amber-200 bg-amber-50 text-amber-700";
+  if (tone === "emerald")
+    return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  return "border-gray-200 bg-gray-50 text-gray-700";
+}
+
+// Converts the combined ML score and guardrails into a plain-language level.
+function getFriendlyRiskLevel(score, { patternSuggestsSplit, patternBlocksNewTasks }) {
+  if (patternBlocksNewTasks) {
+    return {
+      label: "High attention",
+      tone: "red",
+      description:
+        "This task pattern has enough warning signs that the system may slow down new similar tasks.",
+    };
+  }
+
+  if (patternSuggestsSplit) {
+    return {
+      label: "High attention",
+      tone: "red",
+      description:
+        "Similar tasks were missed often enough that smaller steps may work better.",
+    };
+  }
+
+  if (score == null || Number.isNaN(Number(score))) {
+    return {
+      label: "Learning",
+      tone: "gray",
+      description:
+        "The system needs more task history before it can give a confident warning.",
+    };
+  }
+
+  const numericScore = Number(score);
+  if (numericScore >= 0.7) {
+    return {
+      label: "High attention",
+      tone: "red",
+      description:
+        "This task is more likely to be missed based on recent and past behavior.",
+    };
+  }
+
+  if (numericScore >= 0.4) {
+    return {
+      label: "Needs a little attention",
+      tone: "amber",
+      description:
+        "This task has some warning signs, so keeping the schedule realistic matters.",
+    };
+  }
+
+  return {
+    label: "Low attention",
+    tone: "emerald",
+    description:
+      "The task looks manageable based on the available pattern history.",
+  };
+}
+
+// Explains how the adaptive boost affects priority without exposing formulas first.
+function getPriorityGuidance(priority, rawAdaptiveBoost) {
+  const appliedBoost = Number(priority?.adaptiveBoost || 0);
+  const originalBoost =
+    rawAdaptiveBoost == null || Number.isNaN(Number(rawAdaptiveBoost))
+      ? appliedBoost
+      : Number(rawAdaptiveBoost);
+
+  if (!priority?.active) {
+    return {
+      label: "Recorded priority",
+      tone: "gray",
+      description:
+        "This task is finalized, so the score is kept for history instead of live sorting.",
+    };
+  }
+
+  if (appliedBoost >= 1 || originalBoost >= 1) {
+    return {
+      label: "Move up",
+      tone: "amber",
+      description:
+        "The system is raising this task because similar tasks need more attention.",
+    };
+  }
+
+  if (appliedBoost <= -0.25 || originalBoost <= -0.25) {
+    return {
+      label: "Stable",
+      tone: "emerald",
+      description:
+        "Recent behavior looks steady, so the task does not need extra priority pressure.",
+    };
+  }
+
+  return {
+    label: "Normal",
+    tone: "emerald",
+    description:
+      "Priority is mostly based on difficulty, urgency, importance, and deadline.",
+  };
+}
+
+// Builds short explanations for the visible task guidance card.
+function buildTaskInsightReasons({
+  patternStats,
+  taskOverrunRatio,
+  patternSuggestsSplit,
+  patternBlocksNewTasks,
+}) {
+  const reasons = [];
+  const missed = Number(
+    patternStats?.historicalTotalMissed ??
+      patternStats?.total_missed ??
+      patternStats?.totalMissed ??
+      0
+  );
+  const pending = Number(patternStats?.pendingTaskCount ?? 0);
+
+  if (patternBlocksNewTasks) {
+    reasons.push("There are too many active warning signs for this pattern.");
+  }
+  if (patternSuggestsSplit) {
+    reasons.push("Breaking the task into smaller parts may make it easier to finish.");
+  }
+  if (missed >= 3) {
+    reasons.push("Similar tasks were missed several times before.");
+  }
+  if (taskOverrunRatio != null && Number(taskOverrunRatio) > 1.2) {
+    reasons.push("This task took longer than the original estimate.");
+  }
+  if (pending > 1) {
+    reasons.push("There are multiple pending tasks with the same pattern.");
+  }
+  if (patternStats?.recoveryUnlocked === true) {
+    reasons.push("Recent completions show this pattern is recovering.");
+  }
+
+  if (reasons.length === 0) {
+    reasons.push("No strong warning signs are showing for this task yet.");
+  }
+
+  return reasons.slice(0, 4);
+}
+
+// Chooses one practical next step from the current pattern state.
+function getSuggestedAction({ patternSuggestsSplit, patternBlocksNewTasks, riskTone }) {
+  if (patternBlocksNewTasks) {
+    return "Finish, reschedule, or split the risky pending task before adding more similar work.";
+  }
+  if (patternSuggestsSplit) {
+    return "Split this into smaller task segments with clearer time estimates.";
+  }
+  if (riskTone === "red" || riskTone === "amber") {
+    return "Keep the schedule lighter around this task and check the estimate before starting.";
+  }
+  return "Continue with the current schedule.";
+}
+
+//  task detail helper.
 export default function TaskDetail() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -110,6 +287,7 @@ export default function TaskDetail() {
   useEffect(() => {
     let mounted = true;
 
+    // Loads the selected task document for the current user.
     async function loadTask() {
       if (!user || !taskId) return;
 
@@ -171,6 +349,7 @@ export default function TaskDetail() {
   useEffect(() => {
     let mounted = true;
 
+    // Loads the pattern document that belongs to the selected task title.
     async function loadPattern() {
       if (!user || !task?.normalizedTitle) return;
 
@@ -241,6 +420,21 @@ export default function TaskDetail() {
 
     return computePriorityScore(task, patternStats);
   }, [task, patternStats]);
+  const patternDocCount = Number(
+    patternStats?.docCount ??
+      patternStats?.historicalDocCount ??
+      task?.patternDocCount ??
+      0
+  );
+  const patternConfidence =
+    patternDocCount > 0 ? Math.min(patternDocCount / 5, 1) : null;
+  const storedTaskPriority =
+    typeof task?.priorityScore === "number" ? task.priorityScore : null;
+  const rawAdaptiveBoost =
+    patternStats?.adaptiveBoost ?? task?.adaptiveBoost ?? null;
+  const logisticRegressionRisk =
+    patternStats?.risk_lr ?? patternStats?.riskLr ?? null;
+  const xgBoostRisk = patternStats?.risk_xgb ?? patternStats?.riskXgb ?? null;
 
   const isFinalized =
     task?.status === "completed" ||
@@ -290,7 +484,25 @@ export default function TaskDetail() {
     Number(taskActualMinutes || 0) > 0
       ? Number(taskActualMinutes) / Math.max(1, Number(task.estimatedMinutes))
       : null;
+  const combinedMlRisk = patternStats?.mlRiskScore ?? task?.mlRiskScore ?? null;
+  const friendlyRisk = getFriendlyRiskLevel(combinedMlRisk, {
+    patternSuggestsSplit,
+    patternBlocksNewTasks,
+  });
+  const priorityGuidance = getPriorityGuidance(priority, rawAdaptiveBoost);
+  const taskInsightReasons = buildTaskInsightReasons({
+    patternStats,
+    taskOverrunRatio,
+    patternSuggestsSplit,
+    patternBlocksNewTasks,
+  });
+  const suggestedAction = getSuggestedAction({
+    patternSuggestsSplit,
+    patternBlocksNewTasks,
+    riskTone: friendlyRisk.tone,
+  });
 
+  // Marks the current task as completed and refreshes its pattern.
   const handleMarkCompleted = async () => {
     if (!user || !task || isFinalized) return;
 
@@ -351,6 +563,7 @@ export default function TaskDetail() {
     }
   };
 
+  // Marks the current task as missed and refreshes its pattern.
   const handleMarkMissed = async () => {
     if (!user || !task || isFinalized) return;
 
@@ -427,6 +640,7 @@ export default function TaskDetail() {
     }
   };
 
+  // Deletes the current task and its related notification records.
   const handleDelete = async () => {
     if (!user || !task) return;
 
@@ -497,20 +711,22 @@ export default function TaskDetail() {
                       )}
                     </div>
                     <p className="text-sm text-gray-600">
-                      Review the scheduling, focus, split, and learning details for
-                      this task.
+                      Review the schedule, progress, and guidance for this task.
                     </p>
                   </div>
 
                   <div className="text-right">
-                    <p className="text-xs text-gray-500">Priority score</p>
+                    <p className="text-xs text-gray-500">Priority</p>
                     <p className="text-2xl font-semibold text-emerald-800">
-                      {priority.final}
+                      {formatScore(priority.final, 2)}
                     </p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      W {priority.W.toFixed(3)} | EDF {priority.EDF.toFixed(5)} |
-                      Applied boost {priority.adaptiveBoost.toFixed(3)}
-                    </p>
+                    <span
+                      className={`mt-1 inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${getRiskToneClasses(
+                        priorityGuidance.tone
+                      )}`}
+                    >
+                      {priorityGuidance.label}
+                    </span>
                   </div>
                 </div>
 
@@ -720,9 +936,99 @@ export default function TaskDetail() {
 
                   <div className="rounded-2xl border border-emerald-100 bg-white p-4">
                     <p className="font-semibold text-emerald-800 mb-2">
-                      Pattern learning
+                      Priority guidance
                     </p>
-                    <div className="space-y-1 text-xs">
+                    <div className="space-y-3 text-xs">
+                      <span
+                        className={`inline-flex rounded-full border px-3 py-1 font-semibold ${getRiskToneClasses(
+                          priorityGuidance.tone
+                        )}`}
+                      >
+                        {priorityGuidance.label}
+                      </span>
+                      <p className="text-gray-600">{priorityGuidance.description}</p>
+                      <LabelValue
+                        label="Current priority"
+                        value={formatScore(priority.final, 2)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-emerald-100 bg-white p-4">
+                    <p className="font-semibold text-emerald-800 mb-2">
+                      Task guidance
+                    </p>
+                    <div className="space-y-3 text-xs">
+                      <div>
+                        <span
+                          className={`inline-flex rounded-full border px-3 py-1 font-semibold ${getRiskToneClasses(
+                            friendlyRisk.tone
+                          )}`}
+                        >
+                          {friendlyRisk.label}
+                        </span>
+                        <p className="mt-2 text-gray-600">
+                          {friendlyRisk.description}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-semibold text-gray-700">Why</p>
+                        <ul className="mt-1 list-disc space-y-1 pl-4 text-gray-600">
+                          {taskInsightReasons.map((reason) => (
+                            <li key={reason}>{reason}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <LabelValue
+                        label="Suggested action"
+                        value={suggestedAction}
+                      />
+                    </div>
+                  </div>
+
+                  <details className="rounded-2xl border border-emerald-100 bg-white p-4 lg:col-span-2">
+                    <summary className="cursor-pointer text-sm font-semibold text-emerald-800">
+                      Advanced model details
+                    </summary>
+                    <div className="mt-3 grid grid-cols-1 gap-3 text-xs text-gray-700 sm:grid-cols-2">
+                      <LabelValue
+                        label="Document priority score"
+                        value={formatScore(priority.final)}
+                      />
+                      <LabelValue
+                        label="Priority active"
+                        value={priority.active ? "Yes" : "No"}
+                      />
+                      <LabelValue
+                        label="Stored task priority"
+                        value={formatScore(storedTaskPriority)}
+                      />
+                      <LabelValue
+                        label="Base weight"
+                        value={formatScore(priority.W, 3)}
+                      />
+                      <LabelValue
+                        label="Deadline factor"
+                        value={formatScore(priority.EDF, 5)}
+                      />
+                      <LabelValue
+                        label="Pattern confidence"
+                        value={
+                          patternConfidence != null
+                            ? `${(patternConfidence * 100).toFixed(0)}% (${patternDocCount} doc${
+                                patternDocCount === 1 ? "" : "s"
+                              })`
+                            : "N/A"
+                        }
+                      />
+                      <LabelValue
+                        label="Raw adaptive boost"
+                        value={formatScore(rawAdaptiveBoost, 2)}
+                      />
+                      <LabelValue
+                        label="Applied boost"
+                        value={formatScore(priority.adaptiveBoost, 2)}
+                      />
                       <LabelValue
                         label="Task overrun ratio"
                         value={
@@ -734,30 +1040,22 @@ export default function TaskDetail() {
                         }
                       />
                       <LabelValue
-                        label="Completion rate"
+                        label="Overall completion rate"
                         value={formatPercent(patternStats?.completion_rate)}
                       />
                       <LabelValue
-                        label="Pattern confidence"
-                        value={`${(priority.confidence * 100).toFixed(0)}%`}
+                        label="Logistic regression risk"
+                        value={formatScore(logisticRegressionRisk, 2)}
                       />
                       <LabelValue
-                        label="Raw adaptive boost"
+                        label="XGBoost risk"
+                        value={formatScore(xgBoostRisk, 2)}
+                      />
+                      <LabelValue
+                        label="Combined ML risk"
                         value={
-                          patternStats?.adaptiveBoost != null
-                            ? Number(patternStats.adaptiveBoost).toFixed(2)
-                            : "N/A"
-                        }
-                      />
-                      <LabelValue
-                        label="Applied boost"
-                        value={priority.adaptiveBoost.toFixed(2)}
-                      />
-                      <LabelValue
-                        label="ML risk score"
-                        value={
-                          patternStats?.mlRiskScore != null
-                            ? Number(patternStats.mlRiskScore).toFixed(2)
+                          combinedMlRisk != null
+                            ? Number(combinedMlRisk).toFixed(2)
                             : "N/A"
                         }
                       />
@@ -770,7 +1068,7 @@ export default function TaskDetail() {
                         value={patternStats?.pendingTaskCount ?? "N/A"}
                       />
                       <LabelValue
-                        label="Recent completion rate"
+                        label="Recent completion rate (last 4)"
                         value={formatPercent(patternStats?.recentCompletionRate)}
                       />
                       <LabelValue
@@ -786,7 +1084,7 @@ export default function TaskDetail() {
                         value={patternStats?.preventNewTasks ? "Yes" : "No"}
                       />
                     </div>
-                  </div>
+                  </details>
                 </div>
 
                 {!isFinalized && task.mode !== "floating" && (
