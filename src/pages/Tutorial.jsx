@@ -1,3 +1,4 @@
+// Displays the onboarding tutorial for new users.
 import React from "react";
 import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar";
@@ -88,6 +89,64 @@ const quickLinks = [
   },
 ];
 
+// Lists the user-friendly risk labels shown in Task Detail.
+const taskGuidanceConditions = [
+  {
+    label: "Learning",
+    condition: "No ML risk score is available yet.",
+    meaning:
+      "PlanIT is still collecting enough completed and missed task history before giving a confident risk level.",
+  },
+  {
+    label: "Low attention",
+    condition: "ML risk score is below 0.40.",
+    meaning:
+      "The task pattern looks manageable and does not show strong warning signs from past behavior.",
+  },
+  {
+    label: "Needs a little attention",
+    condition: "ML risk score is from 0.40 to 0.69.",
+    meaning:
+      "The task has medium risk, so the user should check the time estimate, reminder, or schedule.",
+  },
+  {
+    label: "High attention",
+    condition:
+      "ML risk score is 0.70 or higher, or split/block signals are active.",
+    meaning:
+      "The task is likely to be missed or needs extra care, such as splitting it into smaller parts.",
+  },
+];
+
+// Lists the priority labels that explain how behavior changes task ranking.
+const priorityGuidanceConditions = [
+  {
+    label: "Recorded priority",
+    condition: "The task is completed, missed, or finalized.",
+    meaning:
+      "The score is kept as history, but the task is no longer included in live priority ranking.",
+  },
+  {
+    label: "Move up",
+    condition: "Adaptive boost or raw adaptive boost is 1.00 or higher.",
+    meaning:
+      "PlanIT raises the task because similar tasks show risk, repeated misses, or difficulty.",
+  },
+  {
+    label: "Normal",
+    condition: "Adaptive boost is above -0.25 and below 1.00.",
+    meaning:
+      "The task is ranked mostly by urgency, importance, difficulty, and deadline.",
+  },
+  {
+    label: "Stable",
+    condition: "Adaptive boost or raw adaptive boost is -0.25 or lower.",
+    meaning:
+      "Recent behavior looks good, so the system reduces extra priority pressure.",
+  },
+];
+
+// Renders the onboarding tutorial page.
 export default function Tutorial() {
   const { user } = useAuth();
   const primaryPath = user ? "/tasks" : "/signup";
@@ -146,6 +205,84 @@ export default function Tutorial() {
                 </p>
               </div>
             ))}
+          </section>
+
+          <section className="mb-6 rounded-2xl border border-emerald-100 bg-white p-5 shadow-xl sm:p-6">
+            <div className="mb-5 max-w-3xl">
+              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                Task Detail guidance
+              </p>
+              <h2 className="mt-2 text-2xl font-bold text-emerald-900">
+                What Task Guidance and Priority Guidance mean
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                Task Guidance explains the risk of missing a task. Priority
+                Guidance explains why PlanIT moves a task higher, keeps it
+                normal, lowers pressure, or records it as historical.
+              </p>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4">
+                <h3 className="text-base font-semibold text-emerald-900">
+                  Task Guidance conditions
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-slate-600">
+                  This answers: is this task risky, and what should the user do
+                  about it?
+                </p>
+                <div className="mt-4 space-y-3">
+                  {taskGuidanceConditions.map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-lg border border-emerald-100 bg-white p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                          {item.label}
+                        </span>
+                        <span className="text-xs font-medium text-slate-600">
+                          {item.condition}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-slate-600">
+                        {item.meaning}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-emerald-100 bg-white p-4">
+                <h3 className="text-base font-semibold text-emerald-900">
+                  Priority Guidance conditions
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-slate-600">
+                  This answers: should this task move higher or stay normal in
+                  the schedule?
+                </p>
+                <div className="mt-4 space-y-3">
+                  {priorityGuidanceConditions.map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800">
+                          {item.label}
+                        </span>
+                        <span className="text-xs font-medium text-slate-600">
+                          {item.condition}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-slate-600">
+                        {item.meaning}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </section>
 
           <div className="space-y-6">
